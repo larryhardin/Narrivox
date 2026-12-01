@@ -145,9 +145,9 @@ function authPopupPlugin(): Plugin {
 function apkDownloadPlugin(): Plugin {
   const mark = (req: { url?: string }, res: { setHeader: (k: string, v: string) => void }, next: () => void) => {
     const pathOnly = (req.url ?? "").split("?", 1)[0];
-    if (pathOnly === "/Narrivox.apk") {
+    if (pathOnly === "/VoxNarriva.apk") {
       res.setHeader("Content-Type", "application/vnd.android.package-archive");
-      res.setHeader("Content-Disposition", 'attachment; filename="Narrivox.apk"');
+      res.setHeader("Content-Disposition", 'attachment; filename="VoxNarriva.apk"');
       res.setHeader("X-Content-Type-Options", "nosniff");
     }
     next();

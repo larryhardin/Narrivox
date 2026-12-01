@@ -94,7 +94,7 @@ function resume(book, entry) {
     .play(book, chapterId, true)
     .then(() => usePlayer.getState().openPlayer());
 }
-export function Narrivox() {
+export function VoxNarriva() {
   const screen = usePlayer((state) => state.screen);
   const hasActive = usePlayer((state) => state.active !== null);
   const { books, refresh } = useUserBooks();
@@ -290,7 +290,7 @@ function Shelf({ userBooks, onAdd, onSettings, onLibraryChanged, onRemove }) {
                       }),
                       /* @__PURE__ */ jsx("h1", {
                         className: "text-2xl",
-                        children: "Narrivox",
+                        children: "VoxNarriva",
                       }),
                     ],
                   }),
@@ -312,8 +312,8 @@ function Shelf({ userBooks, onAdd, onSettings, onLibraryChanged, onRemove }) {
                   }),
                   /* @__PURE__ */ jsx("a", {
                     className: "btn btn-quiet shrink-0",
-                    href: "/Narrivox.apk",
-                    download: "Narrivox.apk",
+                    href: "/VoxNarriva.apk",
+                    download: "VoxNarriva.apk",
                     children: "Download APK",
                   }),
                   /* @__PURE__ */ jsxs("button", {

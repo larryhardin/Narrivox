@@ -481,7 +481,7 @@ export function friendlyStorageError(error: unknown): string | null {
     error instanceof DOMException &&
     (error.name === "SecurityError" || error.name === "NotAllowedError")
   ) {
-    return "This window can't choose a folder. Open Narrivox in its own browser tab and try again.";
+    return "This window can't choose a folder. Open VoxNarriva in its own browser tab and try again.";
   }
   if (error instanceof Error && error.message) return error.message;
   return "That folder couldn't be used.";
@@ -555,7 +555,7 @@ export async function pickLibraryFolder() {
     startIn: "music",
   });
   const perm = await handle.requestPermission({ mode: "readwrite" });
-  if (perm !== "granted") throw new Error("Narrivox wasn't allowed to use that folder.");
+  if (perm !== "granted") throw new Error("VoxNarriva wasn't allowed to use that folder.");
   return handle;
 }
 
@@ -563,7 +563,7 @@ export async function allowFolderAccess() {
   const loc = await ensureLocation();
   if (loc.kind !== "folder") return storageStatus();
   const perm = await loc.handle.requestPermission({ mode: "readwrite" });
-  if (perm !== "granted") throw new Error(`Narrivox still doesn't have access to “${loc.name}”.`);
+  if (perm !== "granted") throw new Error(`VoxNarriva still doesn't have access to “${loc.name}”.`);
   return storageStatus();
 }
 
@@ -576,7 +576,7 @@ export async function commitStorage(
   if (await sameTarget(from, target)) return { moved: false, leftover: false };
   const next = asLocation(target);
   if (next.kind === "folder" && (await permissionOf(next.handle)) !== "granted") {
-    throw new Error(`Narrivox can't write to “${next.name}”.`);
+    throw new Error(`VoxNarriva can't write to “${next.name}”.`);
   }
   if (move) {
     if (from.kind === "folder" && (await permissionOf(from.handle)) !== "granted") {

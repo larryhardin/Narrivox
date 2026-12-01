@@ -2,7 +2,7 @@
   "installCommand": "npm install --omit=dev --no-audit --no-fund",
   "headers": [
     {
-      "source": "/Narrivox.apk",
+      "source": "/VoxNarriva.apk",
       "headers": [
         {
           "key": "Content-Type",
@@ -10,7 +10,7 @@
         },
         {
           "key": "Content-Disposition",
-          "value": "attachment; filename=\"Narrivox.apk\""
+          "value": "attachment; filename=\"VoxNarriva.apk\""
         }
       ]
     }

@@ -7,6 +7,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 
 import androidx.activity.OnBackPressedCallback;
@@ -117,6 +118,7 @@ public class MainActivity extends BridgeActivity {
         PlaybackService.setSink(action -> deliverControl(action));
         PlaybackService.setWakeHook(this::keepStoryAwake);
         if (getBridge() != null && getBridge().getWebView() != null) {
+            lockPageScale();
             getBridge().getWebView().addJavascriptInterface(new PlaybackBridge(this), "NightstandNative");
             getBridge().getWebView().addJavascriptInterface(new AppVault(this), "NarrivoxVault");
             getBridge().getWebView().addJavascriptInterface(libraryLocation, "NarrivoxLibrary");
@@ -157,10 +159,23 @@ public class MainActivity extends BridgeActivity {
         super.onActivityResult(requestCode, resultCode, data);
     }
 
+    private void lockPageScale() {
+        WebView webView = getBridge() == null ? null : getBridge().getWebView();
+        if (webView == null) return;
+        WebSettings settings = webView.getSettings();
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(false);
+        webView.setHorizontalScrollBarEnabled(false);
+    }
+
     @Override
     public void onResume() {
         super.onResume();
         activityResumed = true;
+        lockPageScale();
     }
 
     @Override

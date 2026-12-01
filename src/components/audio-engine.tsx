@@ -224,7 +224,7 @@ export function AudioEngine() {
 
   useEffect(() => {
     if (!title) {
-      document.title = "Narrivox";
+      document.title = "VoxNarriva";
       syncNativePlayback();
       return;
     }

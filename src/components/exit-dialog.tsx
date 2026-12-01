@@ -32,7 +32,7 @@ export function ExitDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
         <Dialog.Content className="dialog-panel">
-          <Dialog.Title className="font-display text-2xl">Close Narrivox?</Dialog.Title>
+          <Dialog.Title className="font-display text-2xl">Close VoxNarriva?</Dialog.Title>
           <Dialog.Description className="mt-2 text-sm text-muted">
             This leaves the app. A story that is playing will stop.
           </Dialog.Description>

@@ -53,7 +53,7 @@ public class PlaybackService extends Service {
     }
 
     static final class Snapshot {
-        String title = "Narrivox";
+        String title = "VoxNarriva";
         String artist = "";
         String chapter = "A story is playing";
         String cover = "";
@@ -92,7 +92,7 @@ public class PlaybackService extends Service {
         String cover
     ) {
         Snapshot next = new Snapshot();
-        next.title = title == null || title.isEmpty() ? "Narrivox" : title;
+        next.title = title == null || title.isEmpty() ? "VoxNarriva" : title;
         next.artist = artist == null ? "" : artist;
         next.chapter = chapter == null || chapter.isEmpty() ? next.title : chapter;
         next.cover = cover == null ? "" : cover;
@@ -129,7 +129,7 @@ public class PlaybackService extends Service {
         lock.enableVibration(false);
         if (manager != null) manager.createNotificationChannel(lock);
 
-        session = new MediaSessionCompat(this, "Narrivox");
+        session = new MediaSessionCompat(this, "VoxNarriva");
         session.setFlags(
             MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS
                 | MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
@@ -232,12 +232,12 @@ public class PlaybackService extends Service {
             MediaMetadataCompat.Builder meta = new MediaMetadataCompat.Builder()
                 .putString(MediaMetadataCompat.METADATA_KEY_TITLE, state.title)
                 .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, state.artist)
-                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "Narrivox")
+                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "VoxNarriva")
                 .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, state.title)
                 .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, state.chapter)
                 .putString(
                     MediaMetadataCompat.METADATA_KEY_DISPLAY_DESCRIPTION,
-                    state.artist.isEmpty() ? "Narrivox" : state.artist
+                    state.artist.isEmpty() ? "VoxNarriva" : state.artist
                 )
                 .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, Math.max(0, state.durationMs));
             if (art != null && !art.isRecycled()) {
@@ -300,7 +300,7 @@ public class PlaybackService extends Service {
         RemoteViews content = new RemoteViews(getPackageName(), R.layout.notification_player);
         content.setTextViewText(R.id.notif_title, state.title);
         content.setTextViewText(R.id.notif_chapter, state.chapter);
-        content.setTextViewText(R.id.notif_author, state.artist.isEmpty() ? "Narrivox" : state.artist);
+        content.setTextViewText(R.id.notif_author, state.artist.isEmpty() ? "VoxNarriva" : state.artist);
         int progress = state.durationMs > 0
             ? Math.min(1000, (int) ((state.positionMs * 1000L) / state.durationMs))
             : 0;
@@ -309,7 +309,7 @@ public class PlaybackService extends Service {
         return new NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(state.title)
             .setContentText(state.chapter)
-            .setSubText(state.artist.isEmpty() ? "Narrivox" : state.artist)
+            .setSubText(state.artist.isEmpty() ? "VoxNarriva" : state.artist)
             .setSmallIcon(R.drawable.ic_stat_n)
             .setColor(getColor(R.color.raised))
             .setColorized(true)
@@ -349,7 +349,7 @@ public class PlaybackService extends Service {
         return new NotificationCompat.Builder(this, LOCK_CHANNEL_ID)
             .setContentTitle(state.title)
             .setContentText(state.chapter)
-            .setSubText(state.artist.isEmpty() ? "Narrivox" : state.artist)
+            .setSubText(state.artist.isEmpty() ? "VoxNarriva" : state.artist)
             .setSmallIcon(R.drawable.ic_stat_n)
             .setContentIntent(activityIntent(openIntent(), 14))
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -516,7 +516,7 @@ public class PlaybackService extends Service {
             canvas.drawText("N", width / 2f, height * 0.46f, paint);
             paint.setColor(0xFFF6EFE6);
             paint.setTextSize(40);
-            drawLines(canvas, paint, title == null || title.isEmpty() ? "Narrivox" : title, width / 2f, height * 0.62f, width - 120);
+            drawLines(canvas, paint, title == null || title.isEmpty() ? "VoxNarriva" : title, width / 2f, height * 0.62f, width - 120);
         }
         paint.setColor(0xFFE39A3C);
         canvas.drawRect(0, height - 16, width, height, paint);

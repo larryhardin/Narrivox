@@ -2,7 +2,7 @@ import type { CapacitorConfig } from "@capacitor/cli";
 
 const config: CapacitorConfig = {
   appId: "app.nightstand.player",
-  appName: "Narrivox",
+  appName: "VoxNarriva",
   webDir: "dist/client",
   android: {
     allowMixedContent: false,
