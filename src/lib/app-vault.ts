@@ -34,8 +34,15 @@ function bridge(): VaultBridge | null {
   return native as VaultBridge;
 }
 
-export function vaultAvailable() {
-  return bridge() !== null;
+export function vaultPlaySrc(bookId: string, chapterId: string): string | null {
+  const native = bridge();
+  if (!native?.hasAudio) return null;
+  try {
+    if (!native.hasAudio(bookId, chapterId)) return null;
+  } catch {
+    return null;
+  }
+  return `https://localhost/__vox_audio?v=${encodeURIComponent(bookId)}&c=${encodeURIComponent(chapterId)}`;
 }
 
 function bytesToBase64(bytes: Uint8Array) {

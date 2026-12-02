@@ -9,6 +9,7 @@ type NativeFolder = {
   folderAudioCount: () => number;
   folderAudioName: (index: number) => string;
   folderAudioSize: (index: number) => string;
+  folderAudioUri?: (index: number) => string;
   folderName: () => string;
   folderAudioChunk: (index: number, offset: number, length: number) => string;
   releaseFolderImport: () => void;
@@ -31,7 +32,7 @@ function isAudio(file: File) {
 }
 
 function mimeFor(name: string) {
-  if (/\.m4a$/i.test(name)) return "audio/mp4";
+  if (/\.(m4a|m4b)$/i.test(name)) return "audio/mp4";
   return "audio/mpeg";
 }
 
@@ -53,6 +54,112 @@ function isEmbeddedFrame() {
   } catch {
     return true;
   }
+}
+
+export async function pickAudioFiles(): Promise<
+  { ok: true; files: File[] } | { ok: false; cancelled: boolean }
+> {
+  const native = (window as unknown as { NightstandNative?: {
+    pickAudioFiles?: () => void;
+    audioPickCount?: () => number;
+    audioPickName?: (index: number) => string;
+    audioPickUri?: (index: number) => string;
+    releaseAudioPick?: () => void;
+  } }).NightstandNative;
+  if (!native?.pickAudioFiles || !native.audioPickUri || !native.releaseAudioPick) {
+    return { ok: false, cancelled: false };
+  }
+  const picked = await new Promise<boolean>((resolve) => {
+    const target = window as unknown as { __narrivoxAudioPicked?: (ok: boolean) => void };
+    target.__narrivoxAudioPicked = (ok) => {
+      delete target.__narrivoxAudioPicked;
+      resolve(ok);
+    };
+    native.pickAudioFiles?.();
+  });
+  if (!picked) return { ok: false, cancelled: true };
+  try {
+    const count = native.audioPickCount?.() ?? 0;
+    const files: File[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const name = native.audioPickName?.(index) ?? "";
+      const uri = native.audioPickUri(index);
+      if (!name || !uri.startsWith("content:")) continue;
+      const file = new File([], name, { type: mimeFor(name) });
+      Object.defineProperty(file, "sourceUri", { value: uri });
+      files.push(file);
+    }
+    if (files.length === 0) return { ok: false, cancelled: false };
+    return { ok: true, files };
+  } finally {
+    native.releaseAudioPick();
+  }
+}
+
+export function readLinkedTags(uri: string): Promise<{
+  title?: string;
+  artist?: string;
+  album?: string;
+  albumArtist?: string;
+  picture?: Blob;
+}> {
+  const native = (window as unknown as {
+    NightstandNative?: { readEmbeddedCover?: (uri: string) => void };
+  }).NightstandNative;
+  if (!native?.readEmbeddedCover || !uri.startsWith("content:")) return Promise.resolve({});
+  return new Promise((resolve) => {
+    const target = window as unknown as { __narrivoxCover?: (raw: string) => void };
+    const finish = (value: {
+      title?: string;
+      artist?: string;
+      album?: string;
+      albumArtist?: string;
+      picture?: Blob;
+    }) => {
+      window.clearTimeout(timer);
+      delete target.__narrivoxCover;
+      resolve(value);
+    };
+    const timer = window.setTimeout(() => finish({}), 12000);
+    target.__narrivoxCover = (raw) => {
+      if (!raw) {
+        finish({});
+        return;
+      }
+      try {
+        const parsed = JSON.parse(raw) as {
+          title?: unknown;
+          artist?: unknown;
+          album?: unknown;
+          albumArtist?: unknown;
+          mime?: unknown;
+          picture?: unknown;
+        };
+        const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
+        const picture =
+          typeof parsed.picture === "string" && parsed.picture
+            ? blobFromBase64(parsed.picture, text(parsed.mime) || "image/jpeg")
+            : undefined;
+        finish({
+          title: text(parsed.title),
+          artist: text(parsed.artist),
+          album: text(parsed.album),
+          albumArtist: text(parsed.albumArtist),
+          picture,
+        });
+      } catch {
+        finish({});
+      }
+    };
+    native.readEmbeddedCover?.(uri);
+  });
+}
+
+function blobFromBase64(data: string, mime: string) {
+  const binary = atob(data);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return new Blob([bytes], { type: mime });
 }
 
 export function folderPickerKind(): "native" | "browser" | "input" {
@@ -85,6 +192,19 @@ async function readNativeFolder(onProgress: (message: string) => void): Promise<
     const count = native.folderAudioCount();
     const folderName = native.folderName();
     const files: File[] = [];
+    if (native.folderAudioUri) {
+      for (let index = 0; index < count; index += 1) {
+        const name = native.folderAudioName(index);
+        const uri = native.folderAudioUri(index);
+        if (!name || !uri.startsWith("content:")) {
+          return { ok: false, cancelled: false, error: "That folder couldn't be read." };
+        }
+        const file = new File([], name, { type: mimeFor(name) });
+        Object.defineProperty(file, "sourceUri", { value: uri });
+        files.push(file);
+      }
+      return { ok: true, folderName, files };
+    }
     const chunk = 128 * 1024;
     for (let index = 0; index < count; index += 1) {
       onProgress(`Copying ${index + 1} of ${count}…`);

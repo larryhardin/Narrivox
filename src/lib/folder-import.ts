@@ -8,7 +8,7 @@ export type FolderImport =
   | { ok: true; title: string; author: string; chapters: FolderChapter[] }
   | { ok: false; error: string };
 
-const NO_AUDIO = "This folder has no mp3 or m4a files.";
+const NO_AUDIO = "This folder has no mp3, m4a, or m4b files.";
 const NO_ORDER = "The chapter order isn't clear. Each file needs a number, like 1 or 1 of 11, or a track number in the file.";
 const BAD_SEQUENCE = "The chapter numbers aren't a complete sequence, so the order isn't clear.";
 const DUPLICATE = "Two audio files use the same chapter number.";
@@ -25,7 +25,7 @@ function bareName(fileName: string) {
 
 export function isChapterAudio(fileName: string) {
   const base = (fileName.split(/[/\\]/).pop() ?? fileName).trim();
-  return /\.(mp3|m4a)$/i.test(base);
+  return /\.(mp3|m4a|m4b)$/i.test(base);
 }
 
 function parseName(fileName: string): Parsed | null {

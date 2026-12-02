@@ -25,7 +25,7 @@ export type UserBook = {
   narrator?: string;
   cover?: string;
   createdAt: number;
-  chapters: { id: string; title: string }[];
+  chapters: { id: string; title: string; fileUri?: string }[];
 };
 
 export type ProgressEntry = {

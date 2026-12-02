@@ -109,7 +109,17 @@ test("a number at the start, or a plain number with a space, is a chapter", () =
 test("wav and other audio are not chapters", () => {
   const result = orderFolderAudio("The Sword of Shannara", ["01.wav", "02.flac", "cover.png"]);
   assert.equal(result.ok, false);
-  if (!result.ok) assert.match(result.error, /mp3 or m4a/);
+  if (!result.ok) assert.match(result.error, /mp3, m4a, or m4b/);
+});
+
+test("an m4b file is a chapter", () => {
+  const result = orderFolderAudio("Indomitable", ["02.m4b", "01.m4b"]);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(
+    result.chapters.map((chapter) => chapter.index),
+    [1, 2],
+  );
 });
 
 test("only a file directly inside the selected folder counts", () => {

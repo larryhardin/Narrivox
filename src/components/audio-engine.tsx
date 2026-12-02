@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { getAudio, markUserPause, registerAudio, takeUserPause } from "@/lib/audio-bus";
+import { nativeEngaged, nativePaused, onNativeDeck, pauseNative } from "@/lib/native-deck";
 import { usePlayer } from "@/lib/player-store";
 
 type NativePlayback = {
@@ -35,6 +36,11 @@ function runRemoteControl(action: string) {
   }
   if (action === "pause") {
     markUserPause();
+    if (nativeEngaged()) {
+      pauseNative();
+      usePlayer.getState().setPlaying(false);
+      return;
+    }
     audio?.pause();
     return;
   }
@@ -104,6 +110,7 @@ export function AudioEngine() {
     lockWindow.__narrivoxLock = runRemoteControl;
 
     const onTime = () => {
+      if (nativeEngaged()) return;
       if (audio.ended) return;
       if (audio.currentTime > 1) bounces = 0;
       usePlayer.getState().setClock(audio.currentTime, audio.duration);
@@ -124,8 +131,12 @@ export function AudioEngine() {
         syncNativePlayback();
       }
     };
-    const onPlay = () => usePlayer.getState().setPlaying(true);
+    const onPlay = () => {
+      if (nativeEngaged()) return;
+      usePlayer.getState().setPlaying(true);
+    };
     const onPause = () => {
+      if (nativeEngaged()) return;
       if (takeUserPause()) {
         bounces = 0;
         usePlayer.getState().setPlaying(false);
@@ -199,13 +210,48 @@ export function AudioEngine() {
       const sleep = usePlayer.getState().sleep;
       if (sleep.mode === "minutes" && Date.now() >= sleep.endsAt) {
         markUserPause();
-        audio.pause();
+        if (nativeEngaged()) pauseNative();
+        else audio.pause();
         usePlayer.getState().clearSleep();
       }
     }, 400);
+    const stopDeck = onNativeDeck((event, position, duration) => {
+      if (event === "ready" || event === "time") {
+        usePlayer.getState().setBuffering(false);
+        usePlayer.getState().setClock(position, duration);
+        if (event === "ready") usePlayer.getState().setPlaying(!nativePaused());
+        const now = Date.now();
+        if (now - lastNativePush > 1000) {
+          lastNativePush = now;
+          syncNativePlayback();
+        }
+        return;
+      }
+      if (event === "paused") usePlayer.getState().setPlaying(false);
+      if (event === "error") {
+        usePlayer.getState().setError("This chapter couldn't be played.");
+        usePlayer.getState().setBuffering(false);
+        usePlayer.getState().setPlaying(false);
+      }
+      if (event === "ended") {
+        const sleep = usePlayer.getState().sleep;
+        usePlayer.getState().markChapterDone();
+        if (sleep.mode === "chapter") {
+          usePlayer.getState().clearSleep();
+          usePlayer.getState().setPlaying(false);
+          return;
+        }
+        window.setTimeout(() => {
+          void usePlayer.getState().stepChapter(1).then((moved) => {
+            if (!moved) usePlayer.getState().setPlaying(false);
+          });
+        }, 0);
+      }
+    });
 
     return () => {
       window.clearInterval(timer);
+      stopDeck();
       unsubscribe();
       markUserPause();
       audio.pause();

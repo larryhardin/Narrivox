@@ -7,13 +7,18 @@ import { readAudioTags, titleFromFilename } from "@/lib/audio-tags";
 import { searchBookMeta, type BookHit } from "@/lib/book-meta";
 import { chapterTitleFor, orderFolderAudio } from "@/lib/folder-import";
 import { saveUserBook } from "@/lib/library-db";
-import { directAudioFromInput, folderPickerKind, pickBookFolder } from "@/lib/pick-book-folder";
+import { directAudioFromInput, folderPickerKind, pickAudioFiles, pickBookFolder, readLinkedTags } from "@/lib/pick-book-folder";
 import type { UserBook } from "@/lib/types";
 
 const AUDIO_NAME = /\.(mp3|m4a|aac|wav|ogg|flac|mpeg|mp4|webm|m4b)$/i;
 
 function isAudio(file: File) {
   return file.type.startsWith("audio/") || file.type === "video/mp4" || AUDIO_NAME.test(file.name);
+}
+
+function sourceUriOf(file: File) {
+  const uri = (file as File & { sourceUri?: string }).sourceUri;
+  return uri?.startsWith("content:") ? uri : undefined;
 }
 
 function prettyName(name: string, index: number) {
@@ -140,6 +145,37 @@ export function AddBookDialog({
   useEffect(() => {
     const file = files[0];
     if (!file) return;
+    const linked = sourceUriOf(file);
+    if (linked) {
+      let cancel = false;
+      setTitle((current) => current || titleFromFilename(file.name));
+      setNote("Reading the file…");
+      void readLinkedTags(linked).then(async (tags) => {
+        if (cancel) return;
+        const guessed = tags.album || tags.title || titleFromFilename(file.name);
+        const guessedAuthor = tags.albumArtist || tags.artist || "";
+        setTitle((current) => current || guessed);
+        setAuthor((current) => current || guessedAuthor);
+        if (tags.picture && !ownCover.current) {
+          let dataUrl = "";
+          try {
+            dataUrl = await shrinkCover(tags.picture);
+          } catch {
+            dataUrl = await blobToDataUrl(tags.picture);
+          }
+          if (cancel || ownCover.current) return;
+          setCover(dataUrl);
+          setCoverFromFile(true);
+          setCoverKind("audio");
+          setNote("Cover found inside the file. The title is matched against Audible and other catalogs.");
+          return;
+        }
+        setNote(guessed ? "No cover in the file. Matching the name against public catalogs." : "");
+      });
+      return () => {
+        cancel = true;
+      };
+    }
     let cancel = false;
     setNote("Reading the file…");
     void readAudioTags(file)
@@ -242,6 +278,24 @@ export function AddBookDialog({
     );
   }
 
+  async function chooseAudio() {
+    setError(null);
+    setImporting(true);
+    try {
+      const picked = await pickAudioFiles();
+      if (!picked.ok) {
+        if (!picked.cancelled) setError("Those audio files couldn't be opened.");
+        return;
+      }
+      setFiles((current) => [...current, ...picked.files]);
+      setNote(picked.files.length === 1 ? "1 audio file." : `${picked.files.length} audio files.`);
+    } catch {
+      setError("Those audio files couldn't be opened.");
+    } finally {
+      setImporting(false);
+    }
+  }
+
   async function chooseFolder() {
     if (folderPickerKind() === "input") {
       folderInput.current?.click();
@@ -302,6 +356,7 @@ export function AddBookDialog({
       chapters: files.map((file, index) => ({
         id: crypto.randomUUID(),
         title: chapterLabel(file, index),
+        fileUri: sourceUriOf(file),
       })),
     };
     try {
@@ -413,6 +468,17 @@ export function AddBookDialog({
             autoComplete="off"
           />
           <div className="mt-4 flex flex-wrap gap-2">
+            {folderPickerKind() === "native" ? (
+              <button
+                type="button"
+                className="btn btn-quiet"
+                disabled={importing || saving}
+                onClick={() => void chooseAudio()}
+              >
+                <Plus className="h-4 w-4" />
+                Choose audio
+              </button>
+            ) : (
             <label className="btn btn-quiet cursor-pointer">
               <Plus className="h-4 w-4" />
               Choose audio
@@ -432,6 +498,7 @@ export function AddBookDialog({
                 }}
               />
             </label>
+            )}
             <label
               className={`btn btn-quiet cursor-pointer ${importing || saving ? "pointer-events-none opacity-60" : ""}`}
               onClick={(event) => {
@@ -464,7 +531,7 @@ export function AddBookDialog({
                   if (!direct.folderName || direct.files.length === 0) {
                     setError(
                       direct.folderName
-                        ? "This folder has no mp3 or m4a files."
+                        ? "This folder has no mp3, m4a, or m4b files."
                         : "That folder couldn't be read.",
                     );
                     return;
