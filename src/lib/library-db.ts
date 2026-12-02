@@ -685,6 +685,21 @@ export async function listUserBooks(): Promise<UserBook[]> {
 
 export async function saveUserBook(book: UserBook, files: { id: string; file: Blob }[]) {
   const loc = await requireWritable();
+  if (book.chapters.length > 0 && book.chapters.every((chapter) => chapter.fileUri?.startsWith("content:"))) {
+    if (loc.kind === "browser") {
+      await idbPutBook(book);
+      writeVaultBooks(await idbListUserBooks());
+      return;
+    }
+    if (loc.kind === "device") {
+      const books = [book, ...deviceReadBooks(false).filter((item) => item.id !== book.id)];
+      deviceWriteBooks(false, books);
+      return;
+    }
+    const books = [book, ...(await listFolderBooks(loc.handle)).filter((item) => item.id !== book.id)];
+    await writeFolderBooks(loc.handle, books);
+    return;
+  }
   if (loc.kind === "browser") {
     await idbSaveUserBook(book, files);
     await rememberVaultBook(book, files);

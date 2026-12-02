@@ -7,6 +7,10 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.webkit.JavascriptInterface;
+import android.webkit.ServiceWorkerClient;
+import android.webkit.ServiceWorkerController;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 
@@ -14,7 +18,9 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
+import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebViewClient;
 
 public class MainActivity extends BridgeActivity {
     static volatile boolean externalUi = false;
@@ -23,7 +29,9 @@ public class MainActivity extends BridgeActivity {
     private boolean storyOpen = false;
     private boolean activityResumed = false;
     private FolderImport folderImport;
+    private AudioPick audioPick;
     private LibraryLocation libraryLocation;
+    private NativeDeck deck;
 
     public static class PlaybackBridge {
         private final MainActivity activity;
@@ -100,6 +108,11 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public String folderAudioUri(int index) {
+            return activity.folderImport.uri(index);
+        }
+
+        @JavascriptInterface
         public String folderAudioChunk(int index, int offset, int length) {
             return activity.folderImport.chunk(index, offset, length);
         }
@@ -108,17 +121,94 @@ public class MainActivity extends BridgeActivity {
         public void releaseFolderImport() {
             activity.folderImport.release();
         }
+
+        @JavascriptInterface
+        public void pickAudioFiles() {
+            activity.runOnUiThread(() -> {
+                externalUi = true;
+                try {
+                    activity.audioPick.launch();
+                } catch (Exception ignored) {
+                    externalUi = false;
+                    activity.audioPick.fail();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public int audioPickCount() {
+            return activity.audioPick.count();
+        }
+
+        @JavascriptInterface
+        public String audioPickName(int index) {
+            return activity.audioPick.name(index);
+        }
+
+        @JavascriptInterface
+        public String audioPickUri(int index) {
+            return activity.audioPick.uri(index);
+        }
+
+        @JavascriptInterface
+        public void releaseAudioPick() {
+            activity.audioPick.release();
+        }
+
+        @JavascriptInterface
+        public void readEmbeddedCover(String uri) {
+            WebView webView = activity.getBridge() == null ? null : activity.getBridge().getWebView();
+            EmbeddedCover.read(activity, webView, uri);
+        }
+
+        @JavascriptInterface
+        public void nativePlay(String target, int positionMs, boolean autoplay) {
+            activity.runOnUiThread(() -> activity.deck.play(target, positionMs, autoplay));
+        }
+
+        @JavascriptInterface
+        public void nativePause() {
+            activity.runOnUiThread(() -> activity.deck.pause());
+        }
+
+        @JavascriptInterface
+        public void nativeResume() {
+            activity.runOnUiThread(() -> activity.deck.resume());
+        }
+
+        @JavascriptInterface
+        public void nativeSeek(int positionMs) {
+            activity.runOnUiThread(() -> activity.deck.seek(positionMs));
+        }
+
+        @JavascriptInterface
+        public void nativeRate(double rate) {
+            activity.runOnUiThread(() -> activity.deck.rate((float) rate));
+        }
+
+        @JavascriptInterface
+        public void nativeVolume(double volume) {
+            activity.runOnUiThread(() -> activity.deck.volume((float) volume));
+        }
+
+        @JavascriptInterface
+        public void nativeStop() {
+            activity.runOnUiThread(() -> activity.deck.stop());
+        }
     }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         folderImport = new FolderImport(this, () -> getBridge() == null ? null : getBridge().getWebView());
+        audioPick = new AudioPick(this, () -> getBridge() == null ? null : getBridge().getWebView());
         libraryLocation = new LibraryLocation(this, () -> getBridge() == null ? null : getBridge().getWebView());
+        deck = new NativeDeck(this);
         PlaybackService.setSink(action -> deliverControl(action));
         PlaybackService.setWakeHook(this::keepStoryAwake);
         if (getBridge() != null && getBridge().getWebView() != null) {
             lockPageScale();
+            installAudioProxy();
             getBridge().getWebView().addJavascriptInterface(new PlaybackBridge(this), "NightstandNative");
             getBridge().getWebView().addJavascriptInterface(new AppVault(this), "NarrivoxVault");
             getBridge().getWebView().addJavascriptInterface(libraryLocation, "NarrivoxLibrary");
@@ -151,6 +241,11 @@ public class MainActivity extends BridgeActivity {
             folderImport.onResult(resultCode, data);
             return;
         }
+        if (requestCode == AudioPick.REQUEST) {
+            externalUi = false;
+            audioPick.onResult(resultCode, data);
+            return;
+        }
         if (requestCode == LibraryLocation.REQUEST) {
             externalUi = false;
             libraryLocation.onResult(resultCode, data);
@@ -171,11 +266,33 @@ public class MainActivity extends BridgeActivity {
         webView.setHorizontalScrollBarEnabled(false);
     }
 
+    private void installAudioProxy() {
+        Bridge bridge = getBridge();
+        if (bridge == null || bridge.getWebView() == null) return;
+        bridge.setWebViewClient(new BridgeWebViewClient(bridge) {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                WebResourceResponse audio = OriginalAudio.open(MainActivity.this, request);
+                if (audio != null) return audio;
+                return super.shouldInterceptRequest(view, request);
+            }
+        });
+        ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
+                WebResourceResponse audio = OriginalAudio.open(MainActivity.this, request);
+                if (audio != null) return audio;
+                return bridge.getLocalServer().shouldInterceptRequest(request);
+            }
+        });
+    }
+
     @Override
     public void onResume() {
         super.onResume();
         activityResumed = true;
         lockPageScale();
+        installAudioProxy();
     }
 
     @Override

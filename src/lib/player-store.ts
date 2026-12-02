@@ -2,6 +2,19 @@ import { create } from "zustand";
 import { persistConfig } from "@/lib/app-vault";
 import { getAudio, markUserPause } from "@/lib/audio-bus";
 import { getAudioUrl, optionalAudioUrl, peekAudioUrl, prepareDurableLibrary } from "@/lib/library-db";
+import {
+  nativeDeckAvailable,
+  nativeEngaged,
+  nativePaused,
+  nativeTarget,
+  pauseNative,
+  playNative,
+  rateNative,
+  resumeNative,
+  seekNative,
+  stopNative,
+  volumeNative,
+} from "@/lib/native-deck";
 import type {
   ActiveBook,
   Bookmark,
@@ -105,22 +118,48 @@ function isBookmark(value: unknown): value is Bookmark {
   );
 }
 
+function isRemoteChapter(src: string | undefined) {
+  return Boolean(src && src.startsWith("http") && !src.includes("__vox_audio"));
+}
+
 async function loadSource(
   book: ActiveBook,
   chapter: Chapter,
   time: number,
   autoplay: boolean,
 ) {
-  const audio = getAudio();
-  if (!audio) return;
   const token = ++loadToken;
   sourceLoading = true;
-  const store = usePlayer.getState();
-  store.setError(null);
+  usePlayer.getState().setError(null);
   usePlayer.getState().setBuffering(true);
   try {
-    const local = peekAudioUrl(book.bookId, chapter.id) ?? (await optionalAudioUrl(book.bookId, chapter.id));
-    const src = local ?? chapter.src ?? (await getAudioUrl(book.bookId, chapter.id));
+    const native = nativeTarget(chapter.src, book.bookId, chapter.id);
+    if (native) {
+      const element = getAudio();
+      if (element) {
+        element.pause();
+        element.removeAttribute("src");
+        element.load();
+      }
+      playNative(native, time, autoplay);
+      rateNative(usePlayer.getState().rate);
+      volumeNative(usePlayer.getState().volume);
+      if (!autoplay) usePlayer.getState().setPlaying(false);
+      return;
+    }
+    if (nativeDeckAvailable() && !isRemoteChapter(chapter.src)) {
+      usePlayer.getState().setBuffering(false);
+      usePlayer.getState().setPlaying(false);
+      usePlayer.getState().setError("Add this folder again so it can play.");
+      return;
+    }
+    const audio = getAudio();
+    if (!audio) return;
+    const src =
+      chapter.src ||
+      peekAudioUrl(book.bookId, chapter.id) ||
+      (await optionalAudioUrl(book.bookId, chapter.id)) ||
+      (await getAudioUrl(book.bookId, chapter.id));
     if (token !== loadToken) return;
     audio.preservesPitch = true;
     audio.playbackRate = usePlayer.getState().rate;
@@ -236,9 +275,21 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   },
 
   toggle: async () => {
-    const audio = getAudio();
     const active = get().active;
-    if (!audio || !active) return;
+    if (!active) return;
+    if (nativeEngaged()) {
+      if (nativePaused()) {
+        resumeNative();
+        set({ playing: true, error: null });
+      } else {
+        markUserPause();
+        pauseNative();
+        set({ playing: false });
+      }
+      return;
+    }
+    const audio = getAudio();
+    if (!audio) return;
     if (audio.paused) {
       if (Number.isFinite(audio.duration) && audio.currentTime >= audio.duration - 0.3) {
         audio.currentTime = 0;
@@ -257,8 +308,17 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   },
 
   seek: (time) => {
-    const audio = getAudio();
     let next = Math.max(0, time);
+    if (nativeEngaged()) {
+      const duration = get().duration;
+      if (duration > 0) next = Math.min(next, duration);
+      seekNative(next);
+      const previous = get().currentTime;
+      set({ currentTime: next });
+      if (Math.floor(previous) !== Math.floor(next)) commitTime(next);
+      return;
+    }
+    const audio = getAudio();
     if (audio && Number.isFinite(audio.duration)) {
       next = Math.min(next, audio.duration);
       audio.currentTime = next;
@@ -269,6 +329,19 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   },
 
   skip: (delta) => {
+    if (nativeEngaged()) {
+      const base = get().currentTime;
+      if (delta < 0 && base + delta < -0.05) {
+        void rewindChapters(-delta);
+        return;
+      }
+      const duration = get().duration > 0 ? get().duration : Infinity;
+      const next = Math.min(Math.max(0, base + delta), duration === Infinity ? base + delta : Math.max(0, duration));
+      seekNative(next);
+      set({ currentTime: next });
+      commitTime(next);
+      return;
+    }
     const audio = getAudio();
     const base = audio ? audio.currentTime : get().currentTime;
     if (delta < 0 && base + delta < -0.05) {
@@ -317,6 +390,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
 
   setRate: (rate) => {
     set({ rate });
+    rateNative(rate);
     const audio = getAudio();
     if (audio) {
       audio.preservesPitch = true;
@@ -328,6 +402,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
   setVolume: (volume) => {
     const next = Math.min(1, Math.max(0, volume));
     set({ volume: next });
+    volumeNative(next);
     const audio = getAudio();
     if (audio) audio.volume = next;
     writeStorage(get());
@@ -384,6 +459,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
     if (clearing) {
       loadToken += 1;
       markUserPause();
+      stopNative();
       getAudio()?.pause();
     }
     set({
@@ -406,8 +482,7 @@ export const usePlayer = create<PlayerState>((set, get) => ({
 
   setClock: (time, duration) => {
     if (sourceLoading) return;
-    const audio = getAudio();
-    if (audio?.ended) return;
+    if (!nativeEngaged() && getAudio()?.ended) return;
     const nextDuration = Number.isFinite(duration) ? duration : 0;
     const previous = get().currentTime;
     set({ currentTime: time, duration: nextDuration });
@@ -476,14 +551,17 @@ function stampChapterTime(bookId: string, chapterId: string, time: number) {
 }
 
 async function chapterSource(book: ActiveBook, chapter: Chapter) {
+  if (nativeDeckAvailable() && !isRemoteChapter(chapter.src)) return "";
+  if (chapter.src && isRemoteChapter(chapter.src)) return chapter.src;
   const local = peekAudioUrl(book.bookId, chapter.id) ?? (await optionalAudioUrl(book.bookId, chapter.id));
-  return local ?? chapter.src ?? (await getAudioUrl(book.bookId, chapter.id));
+  return local ?? (await getAudioUrl(book.bookId, chapter.id));
 }
 
 async function probeDuration(book: ActiveBook, chapter: Chapter) {
   const known = usePlayer.getState().durations[`${book.bookId}:${chapter.id}`];
   if (known && known > 0.3) return known;
   const src = await chapterSource(book, chapter);
+  if (!src) return 0;
   const duration = await new Promise<number>((resolve) => {
     const probe = new Audio();
     probe.preload = "metadata";

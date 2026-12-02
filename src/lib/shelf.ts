@@ -21,6 +21,11 @@ export function fromCatalog(book: CatalogBook): ShelfBook {
   };
 }
 
+export function linkedAudioSrc(fileUri: string | undefined) {
+  if (!fileUri || !fileUri.startsWith("content:")) return undefined;
+  return `https://localhost/__vox_audio?u=${encodeURIComponent(fileUri)}`;
+}
+
 export function fromUser(book: UserBook): ShelfBook {
   return {
     id: book.id,
@@ -33,6 +38,7 @@ export function fromUser(book: UserBook): ShelfBook {
     chapters: book.chapters.map((chapter) => ({
       id: chapter.id,
       title: chapter.title,
+      src: linkedAudioSrc(chapter.fileUri),
     })),
   };
 }

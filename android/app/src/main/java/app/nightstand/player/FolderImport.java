@@ -8,10 +8,7 @@ import android.provider.DocumentsContract;
 import android.util.Base64;
 import android.webkit.WebView;
 
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.RandomAccessFile;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -33,12 +30,12 @@ final class FolderImport {
 
     private static final class Item {
         final String name;
-        final File cache;
+        final Uri document;
         final long size;
 
-        Item(String name, File cache, long size) {
+        Item(String name, Uri document, long size) {
             this.name = name;
-            this.cache = cache;
+            this.document = document;
             this.size = size;
         }
     }
@@ -64,7 +61,9 @@ final class FolderImport {
         try {
             activity.getContentResolver().takePersistableUriPermission(picked, flags);
         } catch (SecurityException ignored) {
-            // The temporary grant is enough to copy the files now.
+            // Without a lasting grant the original file cannot be played later.
+            notifyPicked(false);
+            return;
         }
         new Thread(() -> {
             try {
@@ -103,6 +102,13 @@ final class FolderImport {
         }
     }
 
+    String uri(int index) {
+        synchronized (lock) {
+            if (index < 0 || index >= items.size()) return "";
+            return items.get(index).document.toString();
+        }
+    }
+
     String chunk(int index, int offset, int length) {
         Item item;
         synchronized (lock) {
@@ -112,9 +118,15 @@ final class FolderImport {
         int amount = (int) Math.min(Math.min(length, CHUNK), item.size - offset);
         if (amount <= 0) return "";
         byte[] buffer = new byte[amount];
-        try (RandomAccessFile file = new RandomAccessFile(item.cache, "r")) {
-            file.seek(offset);
-            int read = file.read(buffer);
+        try (InputStream input = activity.getContentResolver().openInputStream(item.document)) {
+            if (input == null) return "";
+            long skipped = 0;
+            while (skipped < offset) {
+                long step = input.skip(offset - skipped);
+                if (step <= 0) return "";
+                skipped += step;
+            }
+            int read = input.read(buffer);
             if (read <= 0) return "";
             if (read < buffer.length) {
                 byte[] exact = new byte[read];
@@ -128,29 +140,10 @@ final class FolderImport {
     }
 
     void release() {
-        Uri previous;
-        List<Item> previousItems;
         synchronized (lock) {
-            previous = tree;
-            previousItems = new ArrayList<>(items);
             items.clear();
             tree = null;
             folderName = "";
-        }
-        if (previous != null) {
-            try {
-                activity.getContentResolver().releasePersistableUriPermission(previous, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } catch (SecurityException ignored) {
-                // Already released, or the grant was only temporary.
-            }
-        }
-        for (Item item : previousItems) {
-            if (item.cache != null) item.cache.delete();
-        }
-        File directory = new File(activity.getCacheDir(), "folder-import");
-        File[] leftovers = directory.listFiles();
-        if (leftovers != null) {
-            for (File leftover : leftovers) leftover.delete();
         }
     }
 
@@ -158,7 +151,7 @@ final class FolderImport {
         release();
         String name = displayName(picked);
         if (name == null || name.isEmpty()) name = "Audiobook";
-        List<Item> loaded = copyAudio(picked);
+        List<Item> loaded = listAudio(picked);
         synchronized (lock) {
             tree = picked;
             folderName = name;
@@ -183,15 +176,16 @@ final class FolderImport {
         return "";
     }
 
-    private List<Item> copyAudio(Uri picked) throws Exception {
+    private List<Item> listAudio(Uri picked) throws Exception {
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(picked, DocumentsContract.getTreeDocumentId(picked));
-        List<String[]> rows = new ArrayList<>();
+        List<Item> loaded = new ArrayList<>();
         try (Cursor cursor = activity.getContentResolver().query(
             children,
             new String[] {
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                 DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE,
             },
             null,
             null,
@@ -203,44 +197,20 @@ final class FolderImport {
                     if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) continue;
                     String display = cursor.getString(1);
                     if (!isAudio(display, mime)) continue;
-                    rows.add(new String[] { cursor.getString(0), display });
+                    Uri document = DocumentsContract.buildDocumentUriUsingTree(picked, cursor.getString(0));
+                    long size = cursor.isNull(3) ? 0 : cursor.getLong(3);
+                    loaded.add(new Item(display, document, size));
                 }
             }
         }
-        File directory = new File(activity.getCacheDir(), "folder-import");
-        if (!directory.exists() && !directory.mkdirs()) throw new IllegalStateException("cache");
-        List<Item> loaded = new ArrayList<>();
-        int done = 0;
-        for (String[] row : rows) {
-            Uri document = DocumentsContract.buildDocumentUriUsingTree(picked, row[0]);
-            File cache = new File(directory, done + ".bin");
-            long size = copy(document, cache);
-            loaded.add(new Item(row[1], cache, size));
-            done += 1;
-            notifyProgress(done, rows.size());
-        }
+        notifyProgress(loaded.size(), loaded.size());
         return loaded;
-    }
-
-    private long copy(Uri document, File cache) throws Exception {
-        try (InputStream input = activity.getContentResolver().openInputStream(document);
-             FileOutputStream output = new FileOutputStream(cache)) {
-            if (input == null) throw new IllegalStateException("unreadable");
-            byte[] buffer = new byte[65536];
-            long total = 0;
-            int read;
-            while ((read = input.read(buffer)) >= 0) {
-                output.write(buffer, 0, read);
-                total += read;
-            }
-            return total;
-        }
     }
 
     private static boolean isAudio(String name, String mime) {
         if (name == null) return false;
         String lower = name.toLowerCase();
-        return lower.endsWith(".mp3") || lower.endsWith(".m4a");
+        return lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".m4b");
     }
 
     private void notifyProgress(int done, int total) {
