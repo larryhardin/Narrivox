@@ -86,7 +86,7 @@ export function SettingsScreen({
   const [moving, setMoving] = useState<{ done: number; total: number } | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [version, setVersion] = useState("1.5.25");
+  const [version, setVersion] = useState("1.5.30");
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 

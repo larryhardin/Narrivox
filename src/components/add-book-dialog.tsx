@@ -242,10 +242,41 @@ export function AddBookDialog({
   }
 
   function chapterLabel(file: File, index: number) {
+    const named = (file as File & { chapterTitle?: string }).chapterTitle;
+    if (named) return named;
     return chapterTitleFor(file.name) || prettyName(file.name, index);
   }
 
+  function applyImportedChapters(folderName: string, audio: File[], replaceBook: boolean) {
+    const ordered = orderFolderAudio(
+      folderName,
+      audio.map((file) => file.name),
+    );
+    if (!ordered.ok) return false;
+    if (!ordered.chapters.some((chapter) => chapter.title !== `Chapter ${chapter.index}`)) return false;
+    if (replaceBook) {
+      heldQuery.current = "";
+      setTitle(ordered.title);
+      setAuthor(ordered.author);
+    }
+    setFiles(
+      ordered.chapters.map((chapter) => {
+        const file = audio[chapter.position]!;
+        Object.defineProperty(file, "chapterTitle", { value: chapter.title, configurable: true });
+        return file;
+      }),
+    );
+    setError(null);
+    setNote(
+      ordered.chapters.length === 1
+        ? "1 chapter from this folder."
+        : `${ordered.chapters.length} chapters from this folder, in order.`,
+    );
+    return true;
+  }
+
   async function useFolder(folderName: string, audio: File[]) {
+    if (applyImportedChapters(folderName, audio, true)) return;
     setNote(audio.length > 1 ? "Reading chapter numbers…" : "");
     const tracks = await Promise.all(
       audio.map(async (file) => {
@@ -269,7 +300,13 @@ export function AddBookDialog({
     heldQuery.current = "";
     setTitle(ordered.title);
     setAuthor(ordered.author);
-    setFiles(ordered.chapters.map((chapter) => audio[chapter.position]!));
+    setFiles(
+      ordered.chapters.map((chapter) => {
+        const file = audio[chapter.position]!;
+        Object.defineProperty(file, "chapterTitle", { value: chapter.title, configurable: true });
+        return file;
+      }),
+    );
     setError(null);
     setNote(
       ordered.chapters.length === 1
@@ -287,8 +324,11 @@ export function AddBookDialog({
         if (!picked.cancelled) setError("Those audio files couldn't be opened.");
         return;
       }
-      setFiles((current) => [...current, ...picked.files]);
-      setNote(picked.files.length === 1 ? "1 audio file." : `${picked.files.length} audio files.`);
+      const combined = [...files, ...picked.files];
+      if (!applyImportedChapters(title.trim() || "Audiobook", combined, false)) {
+        setFiles(combined);
+        setNote(picked.files.length === 1 ? "1 audio file." : `${picked.files.length} audio files.`);
+      }
     } catch {
       setError("Those audio files couldn't be opened.");
     } finally {
@@ -493,7 +533,10 @@ export function AddBookDialog({
                   if (accepted.length !== picked.length) {
                     setError("Skipped a file that didn't look like audio.");
                   }
-                  setFiles((current) => [...current, ...accepted]);
+                  const combined = [...files, ...accepted];
+                  if (!applyImportedChapters(title.trim() || "Audiobook", combined, false)) {
+                    setFiles(combined);
+                  }
                   event.target.value = "";
                 }}
               />

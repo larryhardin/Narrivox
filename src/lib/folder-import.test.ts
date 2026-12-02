@@ -10,6 +10,103 @@ function shannara(count = 21) {
   });
 }
 
+test("a shared book prefix leaves the chapter number and title", () => {
+  const result = orderFolderAudio("A Game of Thrones", [
+    "ASOIAF - Book 1 - A Game of Thrones - 04 - Eddard I.mp3",
+    "ASOIAF - Book 1 - A Game of Thrones - 03 - Daenerys I.mp3",
+  ]);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.title, "A Game of Thrones");
+  assert.deepEqual(
+    result.chapters.map((chapter) => [chapter.index, chapter.title, chapter.position]),
+    [
+      [3, "Daenerys I", 1],
+      [4, "Eddard I", 0],
+    ],
+  );
+});
+
+test("the import uses the remaining chapter title even when a track number is present", () => {
+  const result = orderFolderAudio("A Game of Thrones", [
+    { name: "ASOIAF - Book 1 - A Game of Thrones - 04 - Eddard I.mp3", track: 1 },
+    { name: "ASOIAF - Book 1 - A Game of Thrones - 03 - Daenerys I.mp3", track: 2 },
+  ]);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(
+    result.chapters.map((chapter) => [chapter.index, chapter.title]),
+    [
+      [3, "Daenerys I"],
+      [4, "Eddard I"],
+    ],
+  );
+});
+
+test("spacing, a chapter word, and a prologue still leave the chapter title", () => {
+  const result = orderFolderAudio("A Game of Thrones", [
+    "ASOIAF - Book 1 - A Game of Thrones- 04 - Eddard I.mp3",
+    "ASOIAF – Book 1 – A Game of Thrones – Chapter 03 – Daenerys I.mp3",
+    "ASOIAF - Book 1 - A Game of Thrones - 00 - Prologue.mp3",
+  ]);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(
+    result.chapters.map((chapter) => [chapter.index, chapter.title]),
+    [
+      [0, "Prologue"],
+      [3, "Daenerys I"],
+      [4, "Eddard I"],
+    ],
+  );
+});
+
+test("a shared book number is not the chapter, and 00 is the prologue", () => {
+  const result = orderFolderAudio("A Game of Thrones", [
+    "A Game of Thrones - 1 - 04 - Eddard I.mp3",
+    "A Game of Thrones - 1 - 00 - Prologue.mp3",
+    "A Game of Thrones - 1 - 03 - Daenerys I.mp3",
+  ]);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(
+    result.chapters.map((chapter) => [chapter.index, chapter.title]),
+    [
+      [0, "Prologue"],
+      [3, "Daenerys I"],
+      [4, "Eddard I"],
+    ],
+  );
+});
+
+test("a duplicate chapter names the two files", () => {
+  const result = orderFolderAudio("A Game of Thrones", [
+    "A Game of Thrones - 04 - Eddard I.mp3",
+    "A Game of Thrones - 04 - Eddard II.mp3",
+  ]);
+  assert.equal(result.ok, false);
+  if (result.ok) return;
+  assert.match(result.error, /Eddard I/);
+  assert.match(result.error, /Eddard II/);
+  assert.match(result.error, /chapter number 4/);
+});
+
+test("a leading extra number is not the chapter, and 00 stays the prologue", () => {
+  const result = orderFolderAudio("A Clash of Kings", [
+    "02 ASOIAF - Book 2 - A Clash of Kings - 02 - Sansa I.mp3",
+    "ASOIAF - Book 2 - A Clash of Kings - 00 - Prologue.mp3",
+  ]);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(
+    result.chapters.map((chapter) => [chapter.index, chapter.title]),
+    [
+      [0, "Prologue"],
+      [2, "Sansa I"],
+    ],
+  );
+});
+
 test("a numbered folder becomes one book in chapter order", () => {
   const names = shannara();
   const reversed = names.slice().reverse();

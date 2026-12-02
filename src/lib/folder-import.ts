@@ -84,6 +84,95 @@ export function folderNameFromRelative(relativePath: string) {
   return parts.length >= 2 ? parts[0]! : "";
 }
 
+function nameTokens(fileName: string) {
+  return bareName(fileName)
+    .split(/\s*[-–—]\s*|_+/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+}
+
+function duplicateError(chapters: { index: number; name: string }[]) {
+  const seen = new Map<number, string>();
+  for (const chapter of chapters) {
+    const other = seen.get(chapter.index);
+    if (other) {
+      return `Two audio files use the same chapter number ${chapter.index}: "${other}" and "${chapter.name}".`;
+    }
+    seen.set(chapter.index, chapter.name);
+  }
+  return DUPLICATE;
+}
+
+function pureNumber(token: string) {
+  const match = token.match(/^0*(\d{1,4})$/);
+  if (!match) return null;
+  const index = Number(match[1]);
+  if (!Number.isInteger(index) || index < 0) return null;
+  return index;
+}
+
+function wordNumber(token: string) {
+  const match = token.match(/^(?:chapter|part|track)\s+0*(\d{1,4})$/i);
+  if (!match) return null;
+  const index = Number(match[1]);
+  if (!Number.isInteger(index) || index < 0) return null;
+  return index;
+}
+
+function ofSequence(tokens: string[]) {
+  for (let index = 0; index < tokens.length - 2; index += 1) {
+    if (pureNumber(tokens[index] ?? "") == null) continue;
+    if (!/^of$/i.test(tokens[index + 1] ?? "")) continue;
+    if (pureNumber(tokens[index + 2] ?? "") != null) return true;
+  }
+  return false;
+}
+
+function lastChapter(tokens: string[]) {
+  let at = -1;
+  let index: number | null = null;
+  for (let place = 0; place < tokens.length; place += 1) {
+    const pure = pureNumber(tokens[place] ?? "");
+    if (pure == null) continue;
+    at = place;
+    index = pure;
+  }
+  if (index == null) {
+    for (let place = 0; place < tokens.length; place += 1) {
+      const worded = wordNumber(tokens[place] ?? "");
+      if (worded == null) continue;
+      at = place;
+      index = worded;
+    }
+  }
+  if (index == null || at < 0) return null;
+  return { index, title: tokens.slice(at + 1).join(" - ").trim() };
+}
+
+function chaptersFromSharedPrefix(items: { name: string; position: number }[]) {
+  if (items.length < 2) return null;
+  const lists = items.map((item) => nameTokens(item.name));
+  if (lists.every((tokens) => ofSequence(tokens))) return null;
+  const parsed = items.map((item, itemIndex) => {
+    const found = lastChapter(lists[itemIndex] ?? []);
+    if (!found) return null;
+    if (/^of[\s._-]*\d+$/i.test(found.title)) return "of" as const;
+    return {
+      position: item.position,
+      index: found.index,
+      title: found.title || `Chapter ${found.index}`,
+      name: item.name,
+    };
+  });
+  if (parsed.some((chapter) => chapter == null || chapter === "of")) return null;
+  const chapters = parsed as (FolderChapter & { name: string })[];
+  const indexes = new Set(chapters.map((chapter) => chapter.index));
+  if (indexes.size !== chapters.length) return { error: duplicateError(chapters) };
+  return chapters
+    .sort((a, b) => a.index - b.index)
+    .map(({ position, index, title }) => ({ position, index, title }));
+}
+
 export function chapterTitleFor(fileName: string) {
   const parsed = parseName(fileName);
   if (!parsed) return "";
@@ -109,6 +198,10 @@ export function orderFolderAudio(folderName: string, fileNames: FolderSource[]):
     .map((entry, position) => sourceOf(entry, position))
     .filter((item) => isChapterAudio(item.name));
   if (usable.length === 0) return { ok: false, error: NO_AUDIO };
+
+  const fromPrefix = chaptersFromSharedPrefix(usable);
+  if (fromPrefix && "error" in fromPrefix) return { ok: false, error: fromPrefix.error };
+  if (fromPrefix) return { ok: true, title: book.title, author: book.author, chapters: fromPrefix };
 
   if (usable.length === 1 && usable[0]!.track == null && !parseName(usable[0]!.name)) {
     return {
@@ -144,7 +237,9 @@ export function orderFolderAudio(folderName: string, fileNames: FolderSource[]):
   }
 
   const indexes = new Set(chapters.map((entry) => entry.index));
-  if (indexes.size !== chapters.length) return { ok: false, error: DUPLICATE };
+  if (indexes.size !== chapters.length) {
+    return { ok: false, error: duplicateError(chapters.map((entry) => ({ index: entry.index, name: entry.item.name }))) };
+  }
   for (let number = 1; number <= chapters.length; number += 1) {
     if (!indexes.has(number)) return { ok: false, error: BAD_SEQUENCE };
   }
